@@ -99,11 +99,6 @@ func fail(err error) {
 	os.Exit(1)
 }
 
-func notYet(cmd string) {
-	fmt.Fprintf(os.Stderr, "tmux-sync %s: not yet implemented — see SPEC.md\n", cmd)
-	os.Exit(1)
-}
-
 func cmdCheckout(args []string) {
 	fs := flag.NewFlagSet("checkout", flag.ExitOnError)
 	from := fs.String("from", "", "endpoint name to check out from (defined in config.yaml)")
