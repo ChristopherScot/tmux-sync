@@ -63,7 +63,7 @@ for s in $(find /tmp/nvim* /run/user/*/nvim.* -type s -name 'nvim.*' 2>/dev/null
     sname=$(basename "$s")
     # Where in tmux is this nvim running? $TMUX_PANE is inherited from the
     # spawning pane. We use the session:window.pane *index* string (e.g.
-    # "work-homelab:1.1") because the pane *id* (%5) is server-generated and
+    # "work-homelab:1.1") because the pane *id* (%%5) is server-generated and
     # doesn't survive a server restart; the indexed location does (tmux-
     # resurrect rebuilds the same windows/panes in the same positions).
     pane_id=$(nvim --server "$s" --remote-expr "expand('\$TMUX_PANE')" 2>/dev/null)
