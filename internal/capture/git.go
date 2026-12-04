@@ -2,9 +2,7 @@ package capture
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"strings"
 
 	"github.com/christopherscot/tmux-sync/internal/driver"
 )
@@ -32,36 +30,21 @@ import (
 // (the bind mount inside the local container); the laptop's local workspaces
 // directory for the Local driver (checkin path).
 func BundleRepos(ctx context.Context, d driver.Driver, workspaceRoot, outDir string, stderr io.Writer) error {
-	if workspaceRoot == "" {
-		return fmt.Errorf("BundleRepos: workspaceRoot is required")
-	}
-	if outDir == "" {
-		return fmt.Errorf("BundleRepos: outDir is required")
-	}
-	script := bundleReposScript(workspaceRoot, outDir)
-	return d.Exec(ctx, []string{"sh"}, strings.NewReader(script), io.Discard, stderr)
+	return reposWalk.run(ctx, d, workspaceRoot, outDir, stderr)
 }
 
-func bundleReposScript(workspaceRoot, outDir string) string {
-	wsq := strings.ReplaceAll(workspaceRoot, `'`, `'\''`)
-	q := strings.ReplaceAll(outDir, `'`, `'\''`)
-	return fmt.Sprintf(`set -u
-out='%s'
-workspace='%s'
-mkdir -p "$out/repos"
-
+var reposWalk = workspaceWalk{
+	caller: "BundleRepos",
+	subdir: "repos",
+	prologue: `
 total=0
 repos_done=0
 repos_bytes=0
 loose=0
 errors=0
 
-for entry in "$workspace"/*/; do
-    [ -d "$entry" ] || continue
-    entry=${entry%%/}
-    name=$(basename "$entry")
-    case "$name" in lost+found|.*) continue ;; esac
-    total=$((total + 1))
+`,
+	body: `    total=$((total + 1))
 
     if ! (cd "$entry" && git rev-parse --git-dir >/dev/null 2>&1); then
         loose=$((loose + 1))
@@ -96,9 +79,9 @@ for entry in "$workspace"/*/; do
         errors=$((errors + 1))
     fi
     rm -f "$idx"
-done
-
-printf 'git-bundle: %%d repos (%%d B), %%d loose, %%d errors, %%d total\n' \
+`,
+	epilogue: `
+printf 'git-bundle: %d repos (%d B), %d loose, %d errors, %d total\n' \
     "$repos_done" "$repos_bytes" "$loose" "$errors" "$total" >&2
-`, q, wsq)
+`,
 }
