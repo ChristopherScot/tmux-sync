@@ -88,41 +88,56 @@ func untar(r io.Reader, dest string) error {
 			return err
 		}
 
-		// Defense in depth: reject any path that escapes dest.
-		target := filepath.Join(dest, hdr.Name)
-		rel, err := filepath.Rel(destClean, target)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			return fmt.Errorf("untar: refusing entry outside destination: %q", hdr.Name)
+		target, err := resolveEntryPath(destClean, hdr.Name)
+		if err != nil {
+			return err
 		}
-
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(target, os.FileMode(hdr.Mode)|0o700); err != nil {
-				return err
-			}
-		case tar.TypeReg:
-			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-				return err
-			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(hdr.Mode))
-			if err != nil {
-				return err
-			}
-			if _, err := io.Copy(f, tr); err != nil {
-				_ = f.Close()
-				return err
-			}
-			if err := f.Close(); err != nil {
-				return err
-			}
-		case tar.TypeSymlink:
-			_ = os.Remove(target)
-			if err := os.Symlink(hdr.Linkname, target); err != nil {
-				return err
-			}
-		default:
-			// Other types (block/char devices, FIFOs, hard links) aren't
-			// produced by the kinds of files this tool moves; silently skip.
+		if err := extractEntry(tr, hdr, target); err != nil {
+			return err
 		}
 	}
+}
+
+// resolveEntryPath joins name onto dest, as defense in depth rejecting any
+// entry whose path escapes dest.
+func resolveEntryPath(dest, name string) (string, error) {
+	target := filepath.Join(dest, name)
+	rel, err := filepath.Rel(filepath.Clean(dest), target)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return "", fmt.Errorf("untar: refusing entry outside destination: %q", name)
+	}
+	return target, nil
+}
+
+// extractEntry writes one tar entry to target. Types other than directories,
+// regular files and symlinks (devices, FIFOs, hard links) aren't produced by
+// the kinds of files this tool moves and are silently skipped.
+func extractEntry(r io.Reader, hdr *tar.Header, target string) error {
+	switch hdr.Typeflag {
+	case tar.TypeDir:
+		return os.MkdirAll(target, os.FileMode(hdr.Mode)|0o700)
+	case tar.TypeReg:
+		return writeRegularFile(r, target, os.FileMode(hdr.Mode))
+	case tar.TypeSymlink:
+		_ = os.Remove(target)
+		return os.Symlink(hdr.Linkname, target)
+	default:
+		return nil
+	}
+}
+
+// writeRegularFile creates target, with any missing parents, and fills it from r.
+func writeRegularFile(r io.Reader, target string, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(f, r); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
