@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -58,7 +59,7 @@ func Transfer(ctx context.Context, d driver.Driver, remoteBundleDir, localDir st
 
 	abs, err := filepath.Abs(filepath.Join(localDir, name))
 	if err != nil {
-		return filepath.Join(localDir, name), nil
+		return "", fmt.Errorf("Transfer: resolve local path: %w", err)
 	}
 	return abs, nil
 }
@@ -81,7 +82,7 @@ func untar(r io.Reader, dest string) error {
 	destClean := filepath.Clean(dest)
 	for {
 		hdr, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
