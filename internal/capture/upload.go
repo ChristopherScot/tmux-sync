@@ -72,57 +72,69 @@ func tarTree(src, name string, w io.Writer) error {
 		if err != nil {
 			return err
 		}
-		info, err := dent.Info()
-		if err != nil {
-			return err
-		}
-
-		// Skip irregular files we don't ship (devices etc.).
-		mode := info.Mode()
-		switch {
-		case mode&os.ModeDevice != 0,
-			mode&os.ModeCharDevice != 0,
-			mode&os.ModeNamedPipe != 0,
-			mode&os.ModeSocket != 0:
-			return nil
-		}
-
-		rel, err := filepath.Rel(src, p)
-		if err != nil {
-			return err
-		}
-		archivePath := name
-		if rel != "." {
-			archivePath = filepath.Join(name, rel)
-		}
-
-		var linkname string
-		if mode&os.ModeSymlink != 0 {
-			linkname, err = os.Readlink(p)
-			if err != nil {
-				return err
-			}
-		}
-		hdr, err := tar.FileInfoHeader(info, linkname)
-		if err != nil {
-			return err
-		}
-		hdr.Name = archivePath
-		if err := tw.WriteHeader(hdr); err != nil {
-			return err
-		}
-
-		if mode.IsRegular() {
-			f, err := os.Open(p)
-			if err != nil {
-				return err
-			}
-			_, err = io.Copy(tw, f)
-			_ = f.Close()
-			if err != nil {
-				return err
-			}
-		}
-		return nil
+		return tarEntry(tw, src, name, p, dent)
 	})
+}
+
+// tarEntry writes the single walked path p into tw.
+func tarEntry(tw *tar.Writer, src, name, p string, dent fs.DirEntry) error {
+	info, err := dent.Info()
+	if err != nil {
+		return err
+	}
+	mode := info.Mode()
+	if mode&(os.ModeDevice|os.ModeCharDevice|os.ModeNamedPipe|os.ModeSocket) != 0 {
+		return nil
+	}
+	archivePath, err := archivePathFor(src, name, p)
+	if err != nil {
+		return err
+	}
+	linkname, err := symlinkTarget(p, mode)
+	if err != nil {
+		return err
+	}
+	hdr, err := tar.FileInfoHeader(info, linkname)
+	if err != nil {
+		return err
+	}
+	hdr.Name = archivePath
+	if err := tw.WriteHeader(hdr); err != nil {
+		return err
+	}
+	if !mode.IsRegular() {
+		return nil
+	}
+	return copyFileInto(tw, p)
+}
+
+// archivePathFor maps a walked path under src to its entry name in the archive.
+func archivePathFor(src, name, p string) (string, error) {
+	rel, err := filepath.Rel(src, p)
+	if err != nil {
+		return "", err
+	}
+	if rel == "." {
+		return name, nil
+	}
+	return filepath.Join(name, rel), nil
+}
+
+// symlinkTarget returns the link target of p, or "" when p is not a symlink.
+func symlinkTarget(p string, mode fs.FileMode) (string, error) {
+	if mode&os.ModeSymlink == 0 {
+		return "", nil
+	}
+	return os.Readlink(p)
+}
+
+// copyFileInto streams the contents of the file at p into w.
+func copyFileInto(w io.Writer, p string) error {
+	f, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, f)
+	_ = f.Close()
+	return err
 }
